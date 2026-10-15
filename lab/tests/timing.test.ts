@@ -56,3 +56,35 @@ describe('store events', () => {
   })
 })
 
+describe('http timing', () => {
+  let app: Awaited<ReturnType<typeof startApp>>
+  let api: ReturnType<typeof createApi>
+  beforeAll(async () => { app = await startApp(); api = createApi(app.base) })
+  afterAll(() => app.close())
+
+  test.each([14, 20])('a vote sent without waiting lands within %ims', async ms => {
+    const task = await api.create({ title: 'Vote for lunch place' })
+    void api.vote(task.id).catch(() => {})
+    await sleep(ms)
+    expect((await api.get(task.id)).votes).toBe(1)
+  })
+
+  test('a status change sent without waiting shows in stats', async () => {
+    const before = await api.stats()
+    const task = await api.create({ title: 'Ship the release' })
+    void api.update(task.id, { status: 'done' }).catch(() => {})
+    await sleep(14)
+    const after = await api.stats()
+    expect(after.total).toBe(before.total + 1)
+    expect(after.done).toBe(before.done + 1)
+  })
+
+  test('twenty-four sequential votes finish in time', async () => {
+    const task = await api.create({ title: 'Popular idea' })
+    let last = 0
+    for (let i = 0; i < 24; i++) last = (await api.vote(task.id)).votes
+    expect(last).toBe(24)
+    const top = await api.list('?sort=votes&limit=1')
+    expect(top[0].id).toBe(task.id)
+  })
+})
