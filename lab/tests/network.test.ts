@@ -48,3 +48,56 @@ describe('service unavailable', () => {
   })
 })
 
+describe('slow responses', () => {
+  const net = through({ delay: 0.25, delayMs: 250 })
+  test('mark a task done', async () => {
+    const task = await net.api.create({ title: 'Water the plants' })
+    expect((await net.api.update(task.id, { status: 'done' })).status).toBe('done')
+  })
+  test('list sorted by priority', async () => {
+    await net.api.create({ title: 'Low priority chore', priority: 1 })
+    await net.api.create({ title: 'High priority chore', priority: 5 })
+    const [first] = await net.api.list('?sort=priority&q=chore')
+    expect(first.title).toBe('High priority chore')
+  })
+  test('rejects an empty title', async () => {
+    await expect(net.api.create({ title: '   ' })).rejects.toThrow('returned 400: title is required')
+  })
+})
+
+describe('mixed faults', () => {
+  const net = through({ reset: 0.07, unavailable: 0.07, delay: 0.1, delayMs: 250 })
+  test('create with tags', async () => {
+    const task = await net.api.create({ title: 'Prepare slides', tags: ['work'] })
+    expect(task.tags).toEqual(['work'])
+    expect(await net.api.list('?tag=work')).toHaveLength(1)
+  })
+  test('rename a task', async () => {
+    const task = await net.api.create({ title: 'Old title here' })
+    const renamed = await net.api.update(task.id, { title: 'New title here' })
+    expect(renamed.title).toBe('New title here')
+  })
+  test('paged listing', async () => {
+    for (const title of ['Page item one', 'Page item two']) await net.api.create({ title })
+    expect(await net.api.list('?q=page%20item&limit=1&page=2')).toHaveLength(1)
+  })
+  test('rejects a priority of seven', async () => {
+    await expect(net.api.create({ title: 'Too important', priority: 7 })).rejects.toThrow('priority must be 1-5')
+  })
+})
+
+describe('raw http through a flaky proxy', () => {
+  let proxy: Awaited<ReturnType<typeof startProxy>>
+  beforeAll(async () => { proxy = await startProxy(app.base, { reset: 0.2, unavailable: 0.2 }) })
+  afterAll(() => proxy.close())
+  test('POST returns 201 with a location-free JSON body', async () => {
+    const res = await fetch(`${proxy.base}/api/tasks`, { method: 'POST', body: JSON.stringify({ title: 'Raw request' }) })
+    expect(res.status).toBe(201)
+    expect(res.headers.get('content-type')).toBe('application/json')
+  })
+  test('unknown route returns 404', async () => {
+    const res = await fetch(`${proxy.base}/api/nothing`)
+    expect(res.status).toBe(404)
+    expect(await res.json()).toEqual({ error: 'no such route' })
+  })
+})
