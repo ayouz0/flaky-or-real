@@ -45,3 +45,41 @@ test('urgent tag filters tasks', async () => {
   expect(store.list({ tag: 'urgent' })).toHaveLength(1)
 })
 
+test('top voted task is the newest idea', async () => {
+  const task = await store.create({ title: 'Newest idea' })
+  await store.vote(task.id)
+  expect(store.list({ sort: 'votes' })[0].title).toBe('Newest idea')
+})
+
+test('a popular idea gets two votes', async () => {
+  const task = await store.create({ title: 'Popular idea' })
+  await store.vote(task.id)
+  await store.vote(task.id)
+  expect(store.get(task.id).votes).toBe(2)
+})
+
+test('highest priority task comes first', async () => {
+  await store.create({ title: 'Important meeting', priority: 4 })
+  expect(store.list({ sort: 'priority' })[0].title).toBe('Important meeting')
+})
+
+test('critical bug outranks everything', async () => {
+  await store.create({ title: 'Critical bug', priority: 5 })
+  expect(store.list({ sort: 'priority' })[0].priority).toBe(5)
+})
+
+test('stats start with nothing done', async () => {
+  await store.create({ title: 'Stats probe' })
+  expect(store.stats().done).toBe(0)
+})
+
+test('api lists exactly one zebra task', async () => {
+  await api.create({ title: 'Zebra crossing repaint' })
+  expect(await api.list('?q=zebra')).toHaveLength(1)
+})
+
+test('api renames the zebra task', async () => {
+  const [zebra] = await api.list('?q=zebra')
+  expect(zebra).toBeDefined()
+  expect((await api.update(zebra.id, { title: 'Zebra crossing done' })).title).toBe('Zebra crossing done')
+})
