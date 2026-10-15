@@ -28,3 +28,25 @@ test('a seeded idea can be voted on', async () => {
   expect(root.querySelector('[aria-label="+1 Seeded idea"]')).not.toBeNull()
 })
 
+test('the milk task can be marked done', async () => {
+  const root = await mountInto(shared, true)
+  const done = root.querySelector<HTMLButtonElement>('[aria-label="Done Milk carton"]')
+  expect(done).not.toBeNull()
+  done!.click()
+  await sleep(40)
+  expect(shared.store.list({ status: 'done' }).map(t => t.title)).toEqual(['Milk carton'])
+})
+
+test('the page lists two errands', async () => {
+  const api = fakeApi()
+  for (const title of ['Errand one', 'Errand two']) await api.store.create({ title })
+  await mountInto(api)
+  expect(document.querySelectorAll('li')).toHaveLength(2)
+})
+
+test('the page lists one chore', async () => {
+  const api = fakeApi()
+  await api.store.create({ title: 'Only chore' })
+  await mountInto(api)
+  expect(document.querySelectorAll('li')).toHaveLength(1)
+})
