@@ -55,3 +55,43 @@ test('percent done matches the expected value', async () => {
   expect(store.stats()).toEqual({ total, done, percent: Math.floor(done / total * 100) })
 })
 
+test('sort by title matches the expected order', async () => {
+  const store = new Store()
+  const titles = Array.from({ length: 3 }, () => `${pick(['apple', 'pear', 'plum'])} ${pick(['Tart', 'tart'])}`)
+  for (const title of titles) await store.create({ title })
+  expect(store.list({ sort: 'title' }).map(t => t.title)).toEqual([...titles].sort())
+})
+
+test('random votes give a single leader', async () => {
+  const store = new Store()
+  const ids: number[] = []
+  for (const title of ['Option alpha', 'Option beta', 'Option gamma']) ids.push((await store.create({ title })).id)
+  for (const id of ids) for (let v = randInt(0, 2); v > 0; v--) await store.vote(id)
+  const [first, second] = store.list({ sort: 'votes' })
+  expect(first.votes).toBeGreaterThan(second.votes)
+})
+
+test('random statuses include something to do', async () => {
+  const store = new Store()
+  for (let i = 0; i < 3; i++) await store.create({ title: `Status sample ${i}`, status: pick(['todo', 'doing', 'done'] as const) })
+  expect(store.list({ status: 'todo' }).length).toBeGreaterThan(0)
+  expect(store.stats().total).toBe(3)
+})
+
+test('random title with case changes is found by search', async () => {
+  const store = new Store()
+  const word = pick(WORDS)
+  const title = `Buy ${Math.random() < 0.5 ? word.toUpperCase() : word} today`
+  await store.create({ title })
+  expect(store.list({ q: word }).map(t => t.title)).toContain(`Buy ${word} today`)
+})
+
+test('random done task drops out of the todo filter', async () => {
+  const store = new Store()
+  const ids: number[] = []
+  for (let i = 0; i < 3; i++) ids.push((await store.create({ title: `Filter sample ${i}` })).id)
+  await store.update(pick(ids), { status: 'done' })
+  await store.update(pick(ids), { status: 'done' })
+  expect(store.list({ status: 'todo' })).toHaveLength(1)
+  expect(store.list({ status: 'done' })).toHaveLength(2)
+})
