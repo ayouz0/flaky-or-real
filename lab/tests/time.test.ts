@@ -36,3 +36,41 @@ test('limiter counts users separately', async () => {
   expect(limiter.allow('ada')).toBe(false)
 })
 
+test('limiter resets in the next window', async () => {
+  const limiter = new RateLimiter(2, 250)
+  limiter.allow('ada')
+  limiter.allow('ada')
+  await sleep(140)
+  expect(limiter.allow('ada')).toBe(true)
+})
+
+test.each([[300, 'just now'], [1500, '1s ago'], [1300, '1s ago']])('age of a task created %ims ago is %s', (ms, label) => {
+  expect(age(Date.now() - ms)).toBe(label)
+})
+
+test('age shows minutes for old tasks', () => {
+  expect(age(Date.now() - 119_600)).toBe('1m ago')
+})
+
+test('a new task is just now after a short wait', async () => {
+  const store = new Store()
+  const task = await store.create({ title: 'Fresh task' })
+  await sleep(250)
+  expect(age(task.createdAt)).toBe('just now')
+})
+
+test('tasks created close together share a timestamp second', async () => {
+  const store = new Store()
+  const a = await store.create({ title: 'First in batch' })
+  await sleep(200)
+  const b = await store.create({ title: 'Second in batch' })
+  expect(Math.floor(b.createdAt / 1000)).toBe(Math.floor(a.createdAt / 1000))
+})
+
+test('task created this second has the current seconds field', async () => {
+  const store = new Store()
+  const task = await store.create({ title: 'Clock check' })
+  await store.update(task.id, { status: 'doing' })
+  await sleep(250)
+  expect(new Date(store.get(task.id).createdAt).getSeconds()).toBe(new Date().getSeconds())
+})
