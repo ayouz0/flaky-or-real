@@ -25,3 +25,31 @@ test('a double click on vote counts twice', async () => {
   expect(ui.root.querySelector('li button')!.textContent).toBe('+2')
 })
 
+test('two quick submits both show up', async () => {
+  const ui = await setup(20)
+  submit(ui.root, 'Buy stamps')
+  submit(ui.root, 'Post letter')
+  await sleep(90)
+  expect(ui.status()).toBe('2 tasks')
+})
+
+test('the latest search wins', async () => {
+  const ui = await setup(60, ['Read novel', 'Read paper'])
+  const search = ui.root.querySelector<HTMLInputElement>('[name=q]')!
+  for (const q of ['novel', 'paper']) {
+    search.value = q
+    search.dispatchEvent(new Event('input'))
+    await sleep(22)
+  }
+  await sleep(120)
+  expect([...ui.root.querySelectorAll('li span')].map(s => s.textContent)).toEqual(['Read paper'])
+})
+
+test('done then delete leaves an empty list', async () => {
+  const ui = await setup(15, ['Return books'])
+  click(ui.root, 'Done Return books')
+  click(ui.root, 'Delete Return books')
+  await sleep(90)
+  expect(ui.status()).toBe('0 tasks')
+  expect(ui.root.textContent).not.toContain('Error')
+})
