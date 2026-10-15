@@ -67,3 +67,34 @@ describe('concurrent store writes', () => {
   })
 })
 
+describe('concurrent http requests', () => {
+  let app: Awaited<ReturnType<typeof startApp>>
+  let api: ReturnType<typeof createApi>
+  beforeAll(async () => { app = await startApp(); api = createApi(app.base) })
+  afterAll(() => app.close())
+
+  test('two clients voting at once are both counted', async () => {
+    const task = await api.create({ title: 'Conference talk idea' })
+    await Promise.all([api.vote(task.id), api.vote(task.id)])
+    expect((await api.get(task.id)).votes).toBe(2)
+  })
+
+  test('vote responses count up without repeats', async () => {
+    const task = await api.create({ title: 'Count me in please' })
+    const counts = (await Promise.all([api.vote(task.id), api.vote(task.id), api.vote(task.id)])).map(r => r.votes)
+    expect(new Set(counts).size).toBe(3)
+  })
+
+  test('a patch and a vote at once both apply', async () => {
+    const task = await api.create({ title: 'Patch and vote' })
+    await Promise.all([api.update(task.id, { priority: 5 }), api.vote(task.id), api.vote(task.id)])
+    expect(await api.get(task.id)).toMatchObject({ priority: 5, votes: 2 })
+  })
+
+  test('deleting while voting returns a clean error', async () => {
+    const task = await api.create({ title: 'Delete during vote' })
+    const [vote] = await Promise.allSettled([api.vote(task.id), api.remove(task.id)])
+    if (vote.status === 'rejected') expect(vote.reason.message).toMatch(/returned 404/)
+    await expect(api.get(task.id)).rejects.toThrow('returned 404')
+  })
+})
