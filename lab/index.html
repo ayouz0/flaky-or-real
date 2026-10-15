@@ -1,0 +1,12 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<title>Tasks</title>
+<style>body{font:16px system-ui;max-width:40rem;margin:2rem auto;padding:0 1rem}li{display:flex;gap:.5rem;margin:.5rem 0}li span{flex:1}.done span{text-decoration:line-through}</style>
+<main id="app"></main>
+<script type="module">
+import { createApi } from '/web/api.ts'
+import { mount } from '/web/ui.ts'
+mount(document.querySelector('#app'), createApi())
+</script>
+</html>
