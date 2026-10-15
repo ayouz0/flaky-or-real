@@ -39,3 +39,19 @@ export async function startProxy(target: string, profile: NetProfile) {
   return { base, close: () => { server.closeAllConnections(); server.close() } }
 }
 
+// In-process client for UI tests, backed by a Store, with optional latency.
+export function fakeApi(store = new Store(), latencyMs = 0) {
+  const lag = () => sleep(Math.random() * latencyMs)
+  return {
+    store,
+    list: async (query = '') => {
+      const tasks = store.list({ q: new URLSearchParams(query).get('q') ?? undefined })
+      await lag()
+      return tasks
+    },
+    create: async (task: any) => { await lag(); return store.create(task) },
+    update: async (id: number, patch: any) => store.update(id, patch),
+    remove: async (id: number) => { await store.remove(id); return { ok: true } },
+    vote: async (id: number) => ({ votes: await store.vote(id) }),
+  }
+}
