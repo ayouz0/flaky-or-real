@@ -54,3 +54,34 @@ Files: `train.jsonl`, `val.jsonl`, `test.jsonl` (one JSON object per line) and `
 9. **Checks** at the end of `build.ts`: class balance overall and per test, no test or bug in two splits, no duplicate texts,
    no variant names, paths or ports in any text.
 
+Rebuild: `npm ci`, `npm run collect` (about 1.5 hours), `npm run build-dataset`.
+
+## Counts
+
+1,320 samples, 660 per class (from `stats.txt`):
+
+```
+candidates 35245, conflicting texts dropped 128, unique 6922
+train: 954 samples (477 per class), 55 tests, 52 bugs, hard flaky 28.3%, any-pass rule accuracy 85.8%
+val: 182 samples (91 per class), 11 tests, 19 bugs, hard flaky 44.0%, any-pass rule accuracy 78.0%
+test: 184 samples (92 per class), 9 tests, 19 bugs, hard flaky 50.0%, any-pass rule accuracy 75.0%
+by type: network 558, randomness 150, race 212, timing 264, order 126, time 10
+```
+
+`time` tests contribute almost nothing: their bugs fail with the same text as their flaky failures (`token expired`,
+`expected '2m ago' to be '1m ago'`), so those texts occur under both labels and are dropped.
+
+## Shortcut baseline
+
+"Any pass among the 3 runs means flaky, otherwise real" needs no model. Its accuracy is 75-86% on the splits above. It gets every
+non-hard sample right and every hard flaky sample wrong, so a model is only useful if it beats it on the `hard` samples.
+Report accuracy on `hard == true` separately.
+
+## Limits
+
+- Some all-fail samples cannot be told apart: a lost event bug and a slow event look the same as a short sleep. 100% is not expected.
+- One small app, one framework, one machine. The network faults are simulated by a proxy, not a real network.
+- Real failures come from injected single-line bugs, not from real regressions. Their messages are often identical across runs,
+  while flaky ones vary more; a model may partly learn "identical runs means real".
+- Flaky labels come from the healthy code and from bugs that do not break the test. A bug can change a test's pass rate without
+  breaking it; such samples are still `flaky` (passes and fails on identical code).
