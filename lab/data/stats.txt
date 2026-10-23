@@ -1,0 +1,5 @@
+candidates 35245, conflicting texts dropped 128, unique 6922
+train: 954 samples (477 per class), 55 tests, 52 bugs, hard flaky 28.3%, any-pass rule accuracy 85.8%
+val: 182 samples (91 per class), 11 tests, 19 bugs, hard flaky 44.0%, any-pass rule accuracy 78.0%
+test: 184 samples (92 per class), 9 tests, 19 bugs, hard flaky 50.0%, any-pass rule accuracy 75.0%
+by type: network 558, randomness 150, race 212, timing 264, order 126, time 10
