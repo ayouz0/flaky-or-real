@@ -66,3 +66,37 @@ def diff_features(firsts: list[str]) -> list[float]:
         float(len({b for _, b in pairs}) > 1),                           # the EXPECTED value changes run to run (random fixtures)
     ]
 
+
+DIFF_NAMES = ["diff_case_only", "diff_actual_empty", "diff_off_by_one", "diff_same_delta", "diff_same_field",
+              "diff_n_numbers", "diff_expected_moves"]
+
+
+def numeric(text: str) -> list[float]:
+    """hand made features, one list per sample"""
+    _, runs = parse(text)
+    fails = [e for ok, e in runs if not ok]
+    firsts = [first_line(e) for e in fails]
+    # the same error with the numbers blanked out: "expected 2 to be 3" and "expected 1 to be 3"
+    # are the same failure SHAPE with different values, which smells like a race
+    shapes = [NUM.sub("#", f) for f in firsts]
+    out = [
+        sum(ok for ok, _ in runs),                          # passes
+        len(fails),                                         # failures
+        len(set(firsts)) if fails else 0,                   # distinct error lines
+        float(len(set(firsts)) == 1) if fails else 0.0,     # identical every time
+        float(len(set(shapes)) == 1 and len(set(firsts)) > 1) if fails else 0.0,  # same shape, values move
+        len(set(fails)) if fails else 0,                    # distinct full errors (with stack)
+    ]
+    for rx in ERR_KINDS.values():
+        out.append(sum(bool(rx.search(f)) for f in fails))
+    return out + diff_features(firsts)
+
+
+NUMERIC_NAMES = ["passes", "fails", "distinct_errors", "same_error_every_time", "same_shape_values_move",
+                 "distinct_stacks", *[f"n_{k}" for k in ERR_KINDS], *DIFF_NAMES]
+
+
+def rule(text: str) -> str:
+    """the baseline that needs no model: passed even once on the same code -> flaky"""
+    _, runs = parse(text)
+    return "flaky" if any(ok for ok, _ in runs) else "real"
