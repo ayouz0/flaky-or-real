@@ -62,3 +62,81 @@ def at(y, p, t):
     return (y[flagged].mean() if flagged.any() else float("nan"), flagged[y].mean() if y.any() else float("nan"), int(flagged.sum()))
 
 
+def main():
+    train_rows, test_rows = load("train", "val"), load("test")
+    Xtr, ytr, gtr = matrix(train_rows)
+    Xte, yte, _ = matrix(test_rows)
+
+    # pick the threshold on grouped cv of the training data only, never on test
+    p_cv_train = cv_scores(Xtr, ytr, gtr)
+    t = threshold_for(ytr, p_cv_train, TARGET_PRECISION)
+
+    model = make().fit(Xtr, ytr)
+    p_te = model.predict_proba(Xte)[:, 1]
+
+    # cv over everything, for the "more tests" number
+    all_rows = train_rows + test_rows
+    Xall, yall, gall = matrix(all_rows)
+    p_all = cv_scores(Xall, yall, gall)
+
+    lines = ["## all-fail samples (failed 3 runs out of 3)\n",
+             "The rule calls all of these `real`. The question is whether the model can pick out the flaky ones.\n",
+             "| | samples | tests | flaky share | ROC AUC | precision of \"probably flaky\" | flaky ones caught | flagged |",
+             "|---|---|---|---|---|---|---|---|"]
+    for name, yy, pp, rows in [("official test split", yte, p_te, test_rows), ("grouped 5-fold cv, all tests", yall, p_all, all_rows)]:
+        prec, rec, n = at(yy, pp, t)
+        lines.append(f"| {name} | {len(yy)} | {len({r['test'] for r in rows})} | {yy.mean():.0%} | {roc_auc_score(yy, pp):.2f} | "
+                     f"{prec:.0%} | {rec:.0%} | {n} |")
+    lines.append(f"\nthreshold {t:.2f}, chosen on grouped cv of train+val for {TARGET_PRECISION:.0%} precision.")
+
+    # whole-system accuracy on the official split, all samples
+    full = [json.loads(l) for l in open(DATA / "test.jsonl")]
+    y_full = np.array([r["label"] for r in full])
+    base = np.array([rule(r["text"]) for r in full])
+    p_full = model.predict_proba(np.array([numeric(r["text"]) for r in full]))[:, 1]
+    sys_pred = np.where((base == "real") & (p_full >= t), "flaky", base)
+    lines += ["\n## whole system on the official test split (all 184 samples)\n",
+              "| | accuracy |", "|---|---|",
+              f"| rule only | {(base == y_full).mean():.1%} |",
+              f"| rule + \"probably flaky\" model | {(sys_pred == y_full).mean():.1%} |"]
+
+    imp = sorted(zip(NUMERIC_NAMES, permutation_importance(model, Xall, yall)), key=lambda kv: -kv[1])[:6]
+    lines += ["\n## what the model looks at most (permutation importance, all-fail samples)\n",
+              *[f"- `{n}`: {v:.3f}" for n, v in imp]]
+
+    report = "\n".join(lines)
+    print(report)
+    (ROOT / "docs").mkdir(exist_ok=True)
+    (ROOT / "docs" / "results.md").write_text(report + "\n")
+    plot(yall, p_all, yte, p_te, t)
+    pickle.dump({"model": model, "threshold": t}, open(Path(__file__).parent / "model.pkl", "wb"))
+    print("\nwrote model/model.pkl, docs/results.md, docs/ranking.png")
+
+
+def permutation_importance(model, X, y, reps=5):
+    from sklearn.inspection import permutation_importance as pi
+    return pi(model, X, y, scoring="roc_auc", n_repeats=reps, random_state=0).importances_mean
+
+
+def plot(yall, p_all, yte, p_te, t):
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    fig, ax = plt.subplots(figsize=(8, 4), dpi=160)
+    bins = np.linspace(0, 1, 21)
+    ax.hist(p_all[~yall], bins, alpha=.75, label="real bug", color="#5b6b8a")
+    ax.hist(p_all[yall], bins, alpha=.75, label="flaky", color="#c2562f")
+    ax.axvline(t, color="black", lw=1, ls="--")
+    ax.text(t + .01, ax.get_ylim()[1] * .9, "  \"probably flaky\" from here", fontsize=9)
+    ax.set_xlabel("model's flaky score (grouped cv, every test unseen when scored)")
+    ax.set_ylabel("all-fail samples")
+    ax.set_title("failed 3 out of 3: how the model scores real bugs vs flaky tests")
+    ax.legend(frameon=False)
+    for s in ("top", "right"):
+        ax.spines[s].set_visible(False)
+    fig.tight_layout()
+    fig.savefig(ROOT / "docs" / "ranking.png")
+
+
+if __name__ == "__main__":
+    main()
