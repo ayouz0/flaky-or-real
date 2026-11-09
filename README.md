@@ -54,3 +54,50 @@ Every test and every bug lives in exactly one of train / val / test, so the mode
 always scored on tests and bugs it has never seen. Full method, counts and limits:
 [`lab/data/README.md`](lab/data/README.md). Rebuild it with `npm ci && npm run collect && npm run build-dataset` (about 1.5 h).
 
+## The model, and the honest part
+
+The obvious rule, "it passed once on the same code, so it's flaky", is already 75-86%
+right and **perfect** on every sample where at least one run passed. A model is only
+useful on the samples where all 3 runs failed. That's where the rule says `real`, and on
+the test split it's wrong a third of the time.
+
+So the model (`model/train.py`) only looks at all-fail cases, and only speaks up when it's
+confident: past a threshold picked for 80% precision on grouped cross validation, it says
+**probably flaky, rerun before debugging**. Otherwise the answer stays `real`.
+
+It reads features a person would look at (`model/features.py`): is it the same error every
+run, or the same *shape* with values moving (`expected 2 to be 3`, then `expected 1 to be 3`,
+which smells like a race)? Is it a timeout, a reset, a 5xx, an assertion? And inside
+`expected A to equal B`: does only the case differ (a tie in a sort), is A empty, is it
+always the same field that's wrong (a systematic bug)?
+
+Results on the all-fail samples ([`docs/results.md`](docs/results.md)):
+
+| | tests | ROC AUC | precision of "probably flaky" | flaky caught |
+|---|---|---|---|---|
+| official test split | 9 | 0.66 | 67% | 17% |
+| grouped 5-fold cv, all 75 tests | 75 | 0.69 | 53% | 10% |
+
+Whole system on the test split: **75.0% → 77.2%** accuracy.
+
+That's a small gain and I'm keeping it small on purpose. Things I tried that looked
+better and weren't:
+
+- **TF-IDF on the error text + logistic regression** hit 94.7% on the validation split
+  and then **55.8%** on the test split, worse than always answering `real`. It had
+  memorised the error messages of the tests it trained on.
+- Picking models on that one validation split (11 tests) was the mistake: grouped
+  cross validation (a test is never in train and eval at the same time) is what showed it.
+
+What would actually move the number: more *different* tests. 75 tests from one app is the
+real ceiling here, the model needs to see more ways of being flaky than one codebase has.
+
+## Layout
+
+```
+lab/              the app, the flaky tests, the 90 bugs, the collector and the dataset
+lab/data/         train / val / test jsonl + how they were made
+model/features.py what the model looks at
+model/train.py    training + evaluation, writes docs/results.md and docs/ranking.png
+model/classify.py the cli
+```
